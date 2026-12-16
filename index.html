@@ -51,6 +51,12 @@ tr.me td{color:var(--gold);font-weight:700}
 .toggle{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .toggle input{width:26px;height:26px;margin:0}
 .note{color:var(--soft);font-size:13px;margin-top:8px}
+.seg{display:flex;gap:6px;margin-bottom:12px}.seg button{flex:1;padding:9px;border-radius:10px;border:1px solid #2c3e66;background:transparent;color:var(--soft);font-weight:600;font-size:15px}
+.seg button.on{background:var(--go);color:#14213d;border-color:var(--go)}
+.hist td{padding:6px 4px;font-size:14px}.hist th{font-size:12px;color:var(--soft);text-align:right;padding:4px;font-weight:600}.hist th:first-child{text-align:left}
+.cell{display:flex;flex-direction:column;align-items:flex-end;gap:3px}.mini{height:5px;border-radius:3px;background:var(--go)}.mini.over{background:var(--stop)}
+.tot td{font-weight:700;border-top:2px solid #2c3e66}.sess{color:var(--soft);font-size:13px;padding:2px 0 8px}
+code{background:#2c3e66;padding:2px 6px;border-radius:6px;font-size:14px;user-select:all}
 a{color:var(--gold)}
 </style>
 </head>
@@ -78,6 +84,7 @@ a{color:var(--gold)}
   </div>
   <div class="card"><h2>Leaderboard this week</h2><table id="lb1"></table>
     <div class="note">Points are the minutes you leave unplayed each day. Staying under your limit builds your streak 🔥</div></div>
+  <div class="card"><h2>Game time</h2><div class="seg" data-h="h1"></div><div id="h1"></div></div>
 </section>
 
 <section id="parv" class="hide">
@@ -86,7 +93,11 @@ a{color:var(--gold)}
     <div class="row"><button class="btn red" id="lockall">Lock all</button><button class="btn ghost" id="unlockall">Unlock all</button></div>
   </div>
   <div id="kids"></div>
+  <div class="card"><h2>Game time</h2><div class="seg" data-h="h2"></div><div id="h2"></div></div>
   <div class="card"><h2>Leaderboard this week</h2><table id="lb2"></table></div>
+  <div class="card"><h2>Alerts</h2>
+    <div class="note">You get an alert when a player has 15 minutes left and when he reaches his limit. In the ntfy app, subscribe to <code id="topic"></code></div>
+    <button class="btn ghost" id="testalert">Send a test alert</button></div>
   <div class="card"><h2>Phones and Quest</h2>
     <div class="note">iPhone: Settings, Screen Time, tap the boy, Downtime, turn it on. Quest: Meta Horizon app, Family Centre, the boy, then set his limit or off time.</div></div>
 </section>
@@ -164,6 +175,101 @@ function drawBoard(el, mine) {
   }));
 }
 
+// ---------- alerts (ntfy.sh, scheduled on the server) ----------
+const NTFY = "https://ntfy.sh/" + CONFIG.alertTopic;
+const nameOf = k => (KIDS.find(x => x.id === k) || {}).name || k;
+function thresholds(k) { const c = capOf(k); return [Math.max(0, c - CONFIG.warnBefore), c]; }
+function seqId(k, d, th) { return `${k}-${d}-${th}`; }
+function alertText(k, th) {
+  const c = capOf(k);
+  return th >= c ? [`${nameOf(k)} reached ${fmt(c)} today`, "Daily limit reached"] : [`${nameOf(k)} has ${CONFIG.warnBefore} minutes left (${fmt(th)} played)`, "Heads up"];
+}
+async function scheduleAlerts(k) {
+  if (!CONFIG.alertTopic) return;
+  const d = dayKey(now()), used = usedMin(k, d);
+  for (const th of thresholds(k)) {
+    if (used >= th) continue;
+    const sec = Math.round((th - used) * 60);
+    const [msg, title] = alertText(k, th);
+    const q = new URLSearchParams({ title, tags: th >= capOf(k) ? "stop_sign" : "hourglass" });
+    if (sec >= 10) q.set("delay", sec + "s");
+    const send = tries => fetch(`${NTFY}/${seqId(k, d, th)}?${q}`, { method: "POST", body: msg })
+      .then(r => { if (!r.ok && tries > 1) setTimeout(() => send(tries - 1), 6000); })
+      .catch(() => { if (tries > 1) setTimeout(() => send(tries - 1), 6000); });
+    send(4);
+  }
+}
+async function cancelAlerts(k) {
+  if (!CONFIG.alertTopic) return;
+  const d = dayKey(now()), used = usedMin(k, d);
+  const del = (url, tries) => fetch(url).then(r => { if (!r.ok && tries > 1) setTimeout(() => del(url, tries - 1), 6000); })
+    .catch(() => { if (tries > 1) setTimeout(() => del(url, tries - 1), 6000); });
+  for (const th of thresholds(k)) if (used < th - 0.2) del(`${NTFY}/${seqId(k, d, th)}/delete`, 4);
+}
+
+// ---------- history ----------
+const histMode = { h1: "day", h2: "day" };
+const tFmt = t => new Intl.DateTimeFormat("en-NZ", { timeZone: TZ, hour: "numeric", minute: "2-digit" }).format(new Date(t));
+const dLabel = d => new Intl.DateTimeFormat("en-NZ", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" }).format(new Date(d + "T12:00:00Z"));
+function cellFor(k, d) {
+  const m = usedMin(k, d), wrap = document.createElement("div"); wrap.className = "cell";
+  const t = document.createElement("span"); t.textContent = m >= 0.5 ? fmt(m) : "·";
+  const b = document.createElement("i"); b.className = "mini" + (m > capOf(k) + 0.5 ? " over" : "");
+  b.style.width = Math.min(60, m / capOf(k) * 60) + "px"; wrap.append(t, b); return wrap;
+}
+function gridTable(dates, label) {
+  const tb = document.createElement("table"); tb.className = "hist";
+  const hr = document.createElement("tr");
+  for (const h of [label, ...KIDS.map(k => k.name)]) { const th = document.createElement("th"); th.textContent = h; hr.append(th); }
+  tb.append(hr);
+  for (const d of dates) {
+    const tr = document.createElement("tr"), td0 = document.createElement("td"); td0.textContent = dLabel(d); tr.append(td0);
+    for (const k of KIDS) { const td = document.createElement("td"); td.append(cellFor(k.id, d)); tr.append(td); }
+    tb.append(tr);
+  }
+  const addRow = (name, f) => {
+    const tr = document.createElement("tr"); tr.className = "tot"; const td0 = document.createElement("td"); td0.textContent = name; tr.append(td0);
+    for (const k of KIDS) { const td = document.createElement("td"); td.className = "n"; td.textContent = f(k.id); tr.append(td); }
+    tb.append(tr);
+  };
+  const tot = k => dates.reduce((a, d) => a + usedMin(k, d), 0);
+  addRow("Total", k => fmt(tot(k)));
+  addRow("Per day", k => fmt(tot(k) / dates.length));
+  addRow("Over limit", k => { const n = dates.filter(d => usedMin(k, d) > capOf(k) + 0.5).length; return n + (n === 1 ? " day" : " days"); });
+  return tb;
+}
+function renderHistory(id) {
+  const box = $(id), seg = document.querySelector(`[data-h="${id}"]`);
+  if (!seg.childElementCount) for (const [m, l] of [["day", "Day"], ["week", "Week"], ["month", "Month"]]) {
+    const b = document.createElement("button"); b.textContent = l; b.dataset.m = m;
+    b.onclick = () => { histMode[id] = m; renderHistory(id); }; seg.append(b);
+  }
+  for (const b of seg.children) b.classList.toggle("on", b.dataset.m === histMode[id]);
+  const t = now(), today = dayKey(t), mode = histMode[id];
+  if (mode === "day") {
+    const out = [];
+    for (const k of KIDS) {
+      const h = document.createElement("div"); h.className = "row";
+      const n = document.createElement("b"); n.textContent = k.name;
+      const v = document.createElement("span"); v.textContent = fmt(usedMin(k.id, today)) + " of " + fmt(capOf(k.id));
+      h.append(n, v);
+      const s = document.createElement("div"); s.className = "sess";
+      const list = sessionsFor(k.id, today).filter(([, x]) => typeof x.s === "number").sort((a, b) => a[1].s - b[1].s)
+        .map(([, x]) => tFmt(x.s) + " to " + (typeof x.e === "number" ? tFmt(x.e) : "now") + " (" + Math.round(((typeof x.e === "number" ? x.e : t) - x.s) / 60000) + "m)");
+      s.textContent = list.length ? list.join(" · ") : "No games today";
+      out.push(h, s);
+    }
+    box.replaceChildren(...out);
+  } else if (mode === "week") {
+    const dates = []; for (let i = 6; i >= 0; i--) dates.push(dayKey(t - i * 86400000));
+    box.replaceChildren(gridTable(dates, "Last 7 days"));
+  } else {
+    const first = today.slice(0, 8) + "01", dates = [];
+    for (let i = 0; i < 31; i++) { const d = dayKey(t - i * 86400000); if (d < first) break; dates.unshift(d); }
+    box.replaceChildren(gridTable(dates, new Intl.DateTimeFormat("en-NZ", { timeZone: TZ, month: "long" }).format(new Date(t))));
+  }
+}
+
 // ---------- kid ----------
 let stopping = false;
 function renderKid() {
@@ -181,14 +287,17 @@ function renderKid() {
   $("klock").textContent = locks[k]?.on ? "🔒 Dad has locked games for now" : "🔒 Time is up for today";
   if (open && (left <= 0 || locks[k]?.on) && !stopping) stopClock();
   drawBoard($("lb1"), k);
+  renderHistory("h1");
 }
 async function startClock() {
   const d = dayKey(now());
   await push(ref(db, `days/${d}/${role}`), { s: serverTimestamp() });
+  scheduleAlerts(role);
 }
 async function stopClock() {
   const o = openSession(role); if (!o) return;
   stopping = true;
+  cancelAlerts(role);
   try { await update(ref(db, `days/${o.d}/${role}/${o.id}`), { e: serverTimestamp() }); } finally { stopping = false; }
 }
 $("tap").onclick = () => (openSession(role) ? stopClock() : startClock()).catch(e => alertBox(e));
@@ -213,11 +322,15 @@ function renderParent() {
     const lb = document.createElement("button");
     lb.className = "btn " + (locks[k.id]?.on ? "ghost" : "red");
     lb.textContent = locks[k.id]?.on ? "Unlock" : "Lock now";
-    lb.onclick = () => set(ref(db, `locks/${k.id}`), { on: !locks[k.id]?.on, at: serverTimestamp() });
+    lb.onclick = () => {
+      const turnOn = !locks[k.id]?.on;
+      set(ref(db, `locks/${k.id}`), { on: turnOn, at: serverTimestamp() });
+      if (turnOn && open) { cancelAlerts(k.id); update(ref(db, `days/${open.d}/${k.id}/${open.id}`), { e: serverTimestamp() }); }
+    };
     row.append(lb);
     if (open) {
       const sb = document.createElement("button"); sb.className = "btn stop"; sb.textContent = "Stop clock";
-      sb.onclick = () => update(ref(db, `days/${open.d}/${k.id}/${open.id}`), { e: serverTimestamp() });
+      sb.onclick = () => { cancelAlerts(k.id); update(ref(db, `days/${open.d}/${k.id}/${open.id}`), { e: serverTimestamp() }); };
       row.append(sb);
     }
     const capRow = document.createElement("label"); capRow.className = "cap";
@@ -228,9 +341,15 @@ function renderParent() {
     return c;
   }));
   drawBoard($("lb2"), null);
+  renderHistory("h2");
 }
 $("auto").onchange = e => set(ref(db, "cfg/auto"), e.target.checked);
-$("lockall").onclick = () => update(ref(db, "locks"), Object.fromEntries(KIDS.map(k => [k.id, { on: true, at: serverTimestamp() }])));
+$("lockall").onclick = () => {
+  update(ref(db, "locks"), Object.fromEntries(KIDS.map(k => [k.id, { on: true, at: serverTimestamp() }])));
+  for (const k of KIDS) { const o = openSession(k.id); if (o) { cancelAlerts(k.id); update(ref(db, `days/${o.d}/${k.id}/${o.id}`), { e: serverTimestamp() }); } }
+};
+$("topic").textContent = CONFIG.alertTopic;
+$("testalert").onclick = () => fetch(NTFY, { method: "POST", body: "Game Clock alerts are working" }).then(r => $("testalert").textContent = r.ok ? "Sent ✓" : "Busy, try again in a minute").catch(() => $("testalert").textContent = "Could not send");
 $("unlockall").onclick = () => update(ref(db, "locks"), Object.fromEntries(KIDS.map(k => [k.id, { on: false, at: serverTimestamp() }])));
 
 // ---------- shared ----------
