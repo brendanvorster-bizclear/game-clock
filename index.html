@@ -386,7 +386,11 @@ $("go").onclick = async () => {
   let e = $("em").value.trim().toLowerCase();
   if (e && !e.includes("@")) e = e.normalize("NFD").replace(/[̀-ͯ]/g, "") + "@" + CONFIG.kidDomain;
   try { await signInWithEmailAndPassword(auth, e, $("pw").value); }
-  catch (err) { $("lerr").textContent = "That name and password did not match."; }
+  catch (err) {
+    const c = String(err?.code || "");
+    $("lerr").textContent = /invalid-(login-)?credential|wrong-password|user-not-found|invalid-email/.test(c)
+      ? "That name and password did not match." : "Sign-in failed (" + c + "). Check your connection.";
+  }
 };
 $("pw").addEventListener("keydown", e => { if (e.key === "Enter") $("go").click(); });
 $("out").onclick = () => signOut(auth);

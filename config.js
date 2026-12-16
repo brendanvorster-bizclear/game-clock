@@ -1,6 +1,6 @@
 export const CONFIG = {
   firebase: {
-    apiKey: "AIzaSyDovLKo3djdRbs963vqKdbj-geRWyzMTrg",
+    apiKey: "AIzaSyAdfMK-RzNVyicdHgqA7EUTpGn7QRUz3P0",
     authDomain: "game-clock-e0a8c.firebaseapp.com",
     databaseURL: "https://game-clock-e0a8c-default-rtdb.asia-southeast1.firebasedatabase.app",
     projectId: "game-clock-e0a8c",
