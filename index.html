@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en-NZ">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Game Clock">
+<meta name="theme-color" content="#14213d">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<title>Game Clock</title>
+<style>
+:root{--bg:#14213d;--card:#1d2d50;--ink:#f4f1ea;--soft:#a9b4cc;--go:#2ec4b6;--warn:#ffb703;--stop:#e85d5d;--gold:#ffd166}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;min-height:100%}
+body{padding:env(safe-area-inset-top) 16px calc(24px + env(safe-area-inset-bottom))}
+header{display:flex;justify-content:space-between;align-items:center;padding:14px 0}
+header h1{font-size:20px;letter-spacing:.5px}
+header button{background:none;border:1px solid var(--soft);color:var(--soft);border-radius:8px;padding:4px 10px;font-size:13px}
+.hide{display:none!important}
+.card{background:var(--card);border-radius:18px;padding:18px;margin:12px 0}
+h2{font-size:15px;color:var(--soft);font-weight:600;margin-bottom:10px;text-transform:uppercase;letter-spacing:.6px}
+input{width:100%;padding:14px;border-radius:12px;border:0;font-size:17px;margin:6px 0;background:#f4f1ea;color:#14213d}
+.btn{display:block;width:100%;padding:16px;border:0;border-radius:14px;font-size:19px;font-weight:700;color:#14213d;background:var(--go);margin-top:10px}
+.btn.stop{background:var(--warn)}.btn.red{background:var(--stop);color:#fff}.btn.ghost{background:transparent;border:1px solid var(--soft);color:var(--ink);font-size:16px}
+.btn:disabled{opacity:.4}
+.err{color:var(--stop);min-height:20px;font-size:14px;margin-top:6px}
+.ring{position:relative;width:240px;height:240px;margin:6px auto 4px}
+.ring svg{transform:rotate(-90deg)}
+.ring .mid{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.big{font-size:48px;font-weight:800;font-variant-numeric:tabular-nums}
+.sub{color:var(--soft);font-size:14px}
+.status{text-align:center;font-weight:600;margin-top:6px}
+.lockbar{background:var(--stop);color:#fff;border-radius:12px;padding:12px;text-align:center;font-weight:700;margin-top:10px}
+table{width:100%;border-collapse:collapse}
+td{padding:9px 4px;border-bottom:1px solid #2c3e66;font-variant-numeric:tabular-nums}
+td.n{text-align:right}
+tr.me td{color:var(--gold);font-weight:700}
+.medal{width:26px}
+.kid{border-left:6px solid var(--go)}
+.kid.locked{border-left-color:var(--stop)}
+.kid.running{border-left-color:var(--warn)}
+.row{display:flex;gap:10px;align-items:center;justify-content:space-between}
+.row .btn{margin-top:8px;font-size:16px;padding:12px}
+.bar{height:10px;background:#2c3e66;border-radius:6px;overflow:hidden;margin:8px 0}
+.bar i{display:block;height:100%;background:var(--go)}
+.cap{display:flex;align-items:center;gap:8px;color:var(--soft);font-size:14px;margin-top:8px}
+.cap input{width:80px;padding:8px;font-size:15px;margin:0}
+.toggle{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.toggle input{width:26px;height:26px;margin:0}
+.note{color:var(--soft);font-size:13px;margin-top:8px}
+a{color:var(--gold)}
+</style>
+</head>
+<body>
+<header><h1>🎮 Game Clock</h1><button id="out" class="hide">Sign out</button></header>
+
+<section id="login" class="card hide">
+  <h2>Sign in</h2>
+  <input id="em" autocomplete="username" placeholder="Your name or email" autocapitalize="none">
+  <input id="pw" type="password" autocomplete="current-password" placeholder="Password">
+  <button class="btn" id="go">Sign in</button>
+  <div class="err" id="lerr"></div>
+</section>
+
+<section id="kidv" class="hide">
+  <div class="card">
+    <div class="ring">
+      <svg width="240" height="240"><circle cx="120" cy="120" r="104" stroke="#2c3e66" stroke-width="18" fill="none"/>
+      <circle id="arc" cx="120" cy="120" r="104" stroke="#2ec4b6" stroke-width="18" fill="none" stroke-linecap="round" stroke-dasharray="653.5" stroke-dashoffset="653.5"/></svg>
+      <div class="mid"><div class="big" id="left">2:00</div><div class="sub">left today</div></div>
+    </div>
+    <div class="status" id="kstat"></div>
+    <button class="btn" id="tap">Start</button>
+    <div class="lockbar hide" id="klock">🔒 Games are locked</div>
+  </div>
+  <div class="card"><h2>Leaderboard this week</h2><table id="lb1"></table>
+    <div class="note">Points are the minutes you leave unplayed each day. Staying under your limit builds your streak 🔥</div></div>
+</section>
+
+<section id="parv" class="hide">
+  <div class="card">
+    <div class="toggle"><div><b>Auto lock at the limit</b><div class="sub">Computers lock when a boy runs out of time</div></div><input type="checkbox" id="auto"></div>
+    <div class="row"><button class="btn red" id="lockall">Lock all</button><button class="btn ghost" id="unlockall">Unlock all</button></div>
+  </div>
+  <div id="kids"></div>
+  <div class="card"><h2>Leaderboard this week</h2><table id="lb2"></table></div>
+  <div class="card"><h2>Phones and Quest</h2>
+    <div class="note">iPhone: Settings, Screen Time, tap the boy, Downtime, turn it on. Quest: Meta Horizon app, Family Centre, the boy, then set his limit or off time.</div></div>
+</section>
+
+<script type="module">
+import { CONFIG } from "./config.js";
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getAuth, connectAuthEmulator, onAuthStateChanged, signInWithEmailAndPassword, signOut, setPersistence, browserLocalPersistence } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getDatabase, connectDatabaseEmulator, ref, onValue, push, update, set, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+const app = initializeApp(CONFIG.firebase);
+const auth = getAuth(app);
+const db = getDatabase(app);
+setPersistence(auth, browserLocalPersistence).catch(() => {});
+if (CONFIG.emulator) { connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true }); connectDatabaseEmulator(db, "127.0.0.1", 9000); }
+
+const KIDS = CONFIG.kids;             
+const TZ = "Pacific/Auckland";
+const $ = id => document.getElementById(id);
+let offset = 0, me = null, role = null;
+let cfg = { auto: true, kids: {} }, locks = {}, days = {};
+onValue(ref(db, ".info/serverTimeOffset"), s => offset = s.val() || 0);
+const now = () => Date.now() + offset;
+
+const dayKey = t => new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(t));
+const capOf = k => (cfg.kids?.[k]?.cap) || CONFIG.defaultCap;
+const fmt = m => { m = Math.max(0, Math.round(m)); return Math.floor(m / 60) + ":" + String(m % 60).padStart(2, "0"); };
+
+function sessionsFor(k, d) { return Object.entries(days[d]?.[k] || {}); }
+function usedMin(k, d) {
+  let ms = 0;
+  for (const [, s] of sessionsFor(k, d)) if (typeof s.s === "number") ms += (typeof s.e === "number" ? s.e : now()) - s.s;
+  return ms / 60000;
+}
+function openSession(k) {
+  const d = dayKey(now());
+  for (const [id, s] of sessionsFor(k, d)) if (typeof s.s === "number" && typeof s.e !== "number") return { d, id };
+  return null;
+}
+function isLocked(k) {
+  if (locks[k]?.on) return true;
+  return cfg.auto !== false && usedMin(k, dayKey(now())) >= capOf(k);
+}
+function weekDays() {
+  const out = [], t = now();
+  const wd = new Intl.DateTimeFormat("en-US", { timeZone: TZ, weekday: "short" }).format(new Date(t));
+  const back = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].indexOf(wd);
+  for (let i = back; i >= 0; i--) out.push(dayKey(t - i * 86400000));
+  return out;
+}
+function streak(k) {
+  let n = 0, t = now();
+  for (let i = 0; i < 60; i++) {
+    const d = dayKey(t - i * 86400000);
+    if (!days[d]?.[k]) { if (i === 0) continue; break; }
+    if (usedMin(k, d) <= capOf(k) + 0.5) n++; else break;
+  }
+  return n;
+}
+function board() {
+  const wk = weekDays();
+  return KIDS.map(k => {
+    const pts = wk.reduce((a, d) => a + (days[d]?.[k.id] ? Math.max(0, capOf(k.id) - usedMin(k.id, d)) : 0), 0);
+    return { ...k, pts: Math.round(pts), today: usedMin(k.id, dayKey(now())), streak: streak(k.id) };
+  }).sort((a, b) => b.pts - a.pts);
+}
+function drawBoard(el, mine) {
+  const medals = ["🥇", "🥈", "🥉"];
+  el.replaceChildren(...board().map((r, i) => {
+    const tr = document.createElement("tr"); if (r.id === mine) tr.className = "me";
+    for (const [txt, cls] of [[medals[i] || "", "medal"], [r.name, ""], [fmt(r.today) + " today", "n"], [r.pts + " pts", "n"], [r.streak ? "🔥" + r.streak : "", "n"]]) {
+      const td = document.createElement("td"); td.textContent = txt; if (cls) td.className = cls; tr.append(td);
+    }
+    return tr;
+  }));
+}
+
+// ---------- kid ----------
+let stopping = false;
+function renderKid() {
+  const k = role, d = dayKey(now()), cap = capOf(k), used = usedMin(k, d);
+  const left = Math.max(0, cap - used), open = openSession(k), locked = isLocked(k);
+  $("left").textContent = fmt(left);
+  const frac = Math.min(1, used / cap);
+  $("arc").setAttribute("stroke-dashoffset", String(653.5 * frac));
+  $("arc").setAttribute("stroke", frac > .85 ? "#e85d5d" : frac > .6 ? "#ffb703" : "#2ec4b6");
+  $("kstat").textContent = open ? "Clock running ⏱" : used > 0 ? fmt(used) + " played today" : "Fresh day";
+  $("tap").textContent = open ? "Pause" : "Start";
+  $("tap").className = open ? "btn stop" : "btn";
+  $("tap").disabled = !open && (locked || left <= 0);
+  $("klock").classList.toggle("hide", !locked);
+  $("klock").textContent = locks[k]?.on ? "🔒 Dad has locked games for now" : "🔒 Time is up for today";
+  if (open && (left <= 0 || locks[k]?.on) && !stopping) stopClock();
+  drawBoard($("lb1"), k);
+}
+async function startClock() {
+  const d = dayKey(now());
+  await push(ref(db, `days/${d}/${role}`), { s: serverTimestamp() });
+}
+async function stopClock() {
+  const o = openSession(role); if (!o) return;
+  stopping = true;
+  try { await update(ref(db, `days/${o.d}/${role}/${o.id}`), { e: serverTimestamp() }); } finally { stopping = false; }
+}
+$("tap").onclick = () => (openSession(role) ? stopClock() : startClock()).catch(e => alertBox(e));
+
+// ---------- parent ----------
+function renderParent() {
+  $("auto").checked = cfg.auto !== false;
+  const d = dayKey(now()), wrap = $("kids");
+  wrap.replaceChildren(...KIDS.map(k => {
+    const used = usedMin(k.id, d), cap = capOf(k.id), open = openSession(k.id), locked = isLocked(k.id);
+    const c = document.createElement("div");
+    c.className = "card kid" + (locked ? " locked" : open ? " running" : "");
+    const head = document.createElement("div"); head.className = "row";
+    const nm = document.createElement("b"); nm.textContent = k.name;
+    const st = document.createElement("span"); st.className = "sub";
+    st.textContent = (locked ? "🔒 locked" : open ? "⏱ playing now" : "idle") + " · " + fmt(used) + " of " + fmt(cap);
+    head.append(nm, st);
+    const bar = document.createElement("div"); bar.className = "bar";
+    const fill = document.createElement("i"); fill.style.width = Math.min(100, used / cap * 100) + "%";
+    if (used >= cap) fill.style.background = "#e85d5d"; bar.append(fill);
+    const row = document.createElement("div"); row.className = "row";
+    const lb = document.createElement("button");
+    lb.className = "btn " + (locks[k.id]?.on ? "ghost" : "red");
+    lb.textContent = locks[k.id]?.on ? "Unlock" : "Lock now";
+    lb.onclick = () => set(ref(db, `locks/${k.id}`), { on: !locks[k.id]?.on, at: serverTimestamp() });
+    row.append(lb);
+    if (open) {
+      const sb = document.createElement("button"); sb.className = "btn stop"; sb.textContent = "Stop clock";
+      sb.onclick = () => update(ref(db, `days/${open.d}/${k.id}/${open.id}`), { e: serverTimestamp() });
+      row.append(sb);
+    }
+    const capRow = document.createElement("label"); capRow.className = "cap";
+    const ci = document.createElement("input"); ci.type = "number"; ci.min = "0"; ci.step = "15"; ci.value = cap;
+    ci.onchange = () => set(ref(db, `cfg/kids/${k.id}/cap`), Math.max(0, Number(ci.value) || 0));
+    capRow.append("Daily limit", ci, "minutes");
+    c.append(head, bar, row, capRow);
+    return c;
+  }));
+  drawBoard($("lb2"), null);
+}
+$("auto").onchange = e => set(ref(db, "cfg/auto"), e.target.checked);
+$("lockall").onclick = () => update(ref(db, "locks"), Object.fromEntries(KIDS.map(k => [k.id, { on: true, at: serverTimestamp() }])));
+$("unlockall").onclick = () => update(ref(db, "locks"), Object.fromEntries(KIDS.map(k => [k.id, { on: false, at: serverTimestamp() }])));
+
+// ---------- shared ----------
+function render() { if (role === "parent") renderParent(); else if (role) renderKid(); }
+function alertBox(e) { $("kstat").textContent = "Could not save. Check your connection."; console.warn(e); }
+
+let subs = [];
+function listen() {
+  subs.forEach(u => u()); subs = [];
+  subs.push(onValue(ref(db, "cfg"), s => { cfg = s.val() || {}; render(); }));
+  subs.push(onValue(ref(db, "locks"), s => { locks = s.val() || {}; render(); }));
+  const from = dayKey(now() - 60 * 86400000);
+  subs.push(onValue(ref(db, "days"), s => {
+    const all = s.val() || {}; days = {};
+    for (const d in all) if (d >= from) days[d] = all[d];
+    render();
+  }));
+}
+setInterval(render, 1000);
+
+onAuthStateChanged(auth, u => {
+  me = u;
+  const email = (u?.email || "").toLowerCase();
+  role = !u ? null : CONFIG.parents.includes(email) ? "parent" : (KIDS.find(k => email === k.id + "@" + CONFIG.kidDomain)?.id || null);
+  $("login").classList.toggle("hide", !!role);
+  $("out").classList.toggle("hide", !u);
+  $("kidv").classList.toggle("hide", !role || role === "parent");
+  $("parv").classList.toggle("hide", role !== "parent");
+  if (u && !role) $("lerr").textContent = "This account is not set up for Game Clock.";
+  if (role) listen();
+});
+$("go").onclick = async () => {
+  $("lerr").textContent = "";
+  let e = $("em").value.trim().toLowerCase();
+  if (e && !e.includes("@")) e = e.normalize("NFD").replace(/[̀-ͯ]/g, "") + "@" + CONFIG.kidDomain;
+  try { await signInWithEmailAndPassword(auth, e, $("pw").value); }
+  catch (err) { $("lerr").textContent = "That name and password did not match."; }
+};
+$("pw").addEventListener("keydown", e => { if (e.key === "Enter") $("go").click(); });
+$("out").onclick = () => signOut(auth);
+</script>
+</body>
+</html>

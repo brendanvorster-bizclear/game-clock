@@ -1,0 +1,17 @@
+export const CONFIG = {
+  firebase: {
+    apiKey: "AIzaSyDovLKo3djdRbs963vqKdbj-geRWyzMTrg",
+    authDomain: "game-clock-e0a8c.firebaseapp.com",
+    databaseURL: "https://game-clock-e0a8c-default-rtdb.asia-southeast1.firebasedatabase.app",
+    projectId: "game-clock-e0a8c",
+    appId: "1:425215801987:web:5be407f9f01a1e7efaf9b6"
+  },
+  parents: ["brendan@youare.nz"],
+  kidDomain: "kids.youare.nz",
+  kids: [
+    { id: "eagle", name: "Eagle 🦅" },
+    { id: "bear", name: "Bear 🐻" },
+    { id: "lion", name: "Lion 🦁" }
+  ],
+  defaultCap: 120
+};
