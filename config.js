@@ -15,5 +15,6 @@ export const CONFIG = {
   ],
   defaultCap: 120,
   alertTopic: "gc-jJUeTtLm5cRpBU3Kfe7I",
+  kidTopics: { eagle: "gc-vxbmeDInWnQe9uQS", bear: "gc-JyWLTQlmyBDN3RCN", lion: "gc-y4HPjHIyBnAsd4xV" },
   warnBefore: 15
 };

@@ -83,6 +83,7 @@ a{color:var(--gold)}
     <div class="lockbar hide" id="klock">🔒 Games are locked</div>
   </div>
   <div class="card"><h2>Leaderboard this week</h2><table id="lb1"></table>
+    <div class="note" id="mytopic"></div>
     <div class="note">Points are the minutes you leave unplayed each day. Staying under your limit builds your streak 🔥</div></div>
   <div class="card"><h2>Game time</h2><div class="seg" data-h="h1"></div><div id="h1"></div></div>
 </section>
@@ -180,9 +181,15 @@ const NTFY = "https://ntfy.sh/" + CONFIG.alertTopic;
 const nameOf = k => (KIDS.find(x => x.id === k) || {}).name || k;
 function thresholds(k) { const c = capOf(k); return [Math.max(0, c - CONFIG.warnBefore), c]; }
 function seqId(k, d, th) { return `${k}-${d}-${th}`; }
-function alertText(k, th) {
+function alertText(k, th, forKid) {
   const c = capOf(k);
+  if (forKid) return th >= c ? [`You reached ${fmt(c)} for today. Time to stop.`, "Game time is up"] : [`You have ${CONFIG.warnBefore} minutes left today.`, "15 minutes left"];
   return th >= c ? [`${nameOf(k)} reached ${fmt(c)} today`, "Daily limit reached"] : [`${nameOf(k)} has ${CONFIG.warnBefore} minutes left (${fmt(th)} played)`, "Heads up"];
+}
+function topicsFor(k) {
+  const out = [[CONFIG.alertTopic, false]];
+  if (CONFIG.kidTopics?.[k]) out.push([CONFIG.kidTopics[k], true]);
+  return out.filter(([t]) => t);
 }
 async function scheduleAlerts(k) {
   if (!CONFIG.alertTopic) return;
@@ -190,13 +197,15 @@ async function scheduleAlerts(k) {
   for (const th of thresholds(k)) {
     if (used >= th) continue;
     const sec = Math.round((th - used) * 60);
-    const [msg, title] = alertText(k, th);
-    const q = new URLSearchParams({ title, tags: th >= capOf(k) ? "stop_sign" : "hourglass" });
-    if (sec >= 10) q.set("delay", sec + "s");
-    const send = tries => fetch(`${NTFY}/${seqId(k, d, th)}?${q}`, { method: "POST", body: msg })
-      .then(r => { if (!r.ok && tries > 1) setTimeout(() => send(tries - 1), 6000); })
-      .catch(() => { if (tries > 1) setTimeout(() => send(tries - 1), 6000); });
-    send(4);
+    for (const [topic, forKid] of topicsFor(k)) {
+      const [msg, title] = alertText(k, th, forKid);
+      const q = new URLSearchParams({ title, tags: th >= capOf(k) ? "stop_sign" : "hourglass" });
+      if (sec >= 10) q.set("delay", sec + "s");
+      const send = tries => fetch(`https://ntfy.sh/${topic}/${seqId(k, d, th)}?${q}`, { method: "POST", body: msg })
+        .then(r => { if (!r.ok && tries > 1) setTimeout(() => send(tries - 1), 6000); })
+        .catch(() => { if (tries > 1) setTimeout(() => send(tries - 1), 6000); });
+      send(4);
+    }
   }
 }
 async function cancelAlerts(k) {
@@ -204,7 +213,7 @@ async function cancelAlerts(k) {
   const d = dayKey(now()), used = usedMin(k, d);
   const del = (url, tries) => fetch(url).then(r => { if (!r.ok && tries > 1) setTimeout(() => del(url, tries - 1), 6000); })
     .catch(() => { if (tries > 1) setTimeout(() => del(url, tries - 1), 6000); });
-  for (const th of thresholds(k)) if (used < th - 0.2) del(`${NTFY}/${seqId(k, d, th)}/delete`, 4);
+  for (const th of thresholds(k)) if (used < th - 0.2) for (const [topic] of topicsFor(k)) del(`https://ntfy.sh/${topic}/${seqId(k, d, th)}/delete`, 4);
 }
 
 // ---------- history ----------
@@ -288,6 +297,7 @@ function renderKid() {
   if (open && (left <= 0 || locks[k]?.on) && !stopping) stopClock();
   drawBoard($("lb1"), k);
   renderHistory("h1");
+  if (CONFIG.kidTopics?.[k] && !$("mytopic").childElementCount) { const c = document.createElement("code"); c.textContent = CONFIG.kidTopics[k]; $("mytopic").replaceChildren("Your alerts in the ntfy app: ", c); }
 }
 async function startClock() {
   const d = dayKey(now());
