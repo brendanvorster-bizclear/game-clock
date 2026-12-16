@@ -199,7 +199,7 @@ async function scheduleAlerts(k) {
     const sec = Math.round((th - used) * 60);
     for (const [topic, forKid] of topicsFor(k)) {
       const [msg, title] = alertText(k, th, forKid);
-      const q = new URLSearchParams({ title, tags: th >= capOf(k) ? "stop_sign" : "hourglass" });
+      const q = new URLSearchParams({ title, tags: th >= capOf(k) ? "stop_sign" : "hourglass", priority: forKid ? (th >= capOf(k) ? "5" : "4") : "4" });
       if (sec >= 10) q.set("delay", sec + "s");
       const send = tries => fetch(`https://ntfy.sh/${topic}/${seqId(k, d, th)}?${q}`, { method: "POST", body: msg })
         .then(r => { if (!r.ok && tries > 1) setTimeout(() => send(tries - 1), 6000); })
