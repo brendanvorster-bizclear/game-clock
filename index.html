@@ -33,6 +33,7 @@ input{width:100%;padding:14px;border-radius:12px;border:0;font-size:17px;margin:
 .big{font-size:48px;font-weight:800;font-variant-numeric:tabular-nums}
 .sub{color:var(--soft);font-size:14px}
 .status{text-align:center;font-weight:600;margin-top:6px}
+.flash{background:var(--gold);color:#14213d;border-radius:16px;padding:18px;text-align:center;font-size:22px;font-weight:800;margin:12px 0}
 .lockbar{background:var(--stop);color:#fff;border-radius:12px;padding:12px;text-align:center;font-weight:700;margin-top:10px}
 table{width:100%;border-collapse:collapse}
 td{padding:9px 4px;border-bottom:1px solid #2c3e66;font-variant-numeric:tabular-nums}
@@ -65,13 +66,17 @@ a{color:var(--gold)}
 
 <section id="login" class="card hide">
   <h2>Sign in</h2>
-  <input id="em" autocomplete="username" placeholder="Your name or email" autocapitalize="none">
-  <input id="pw" type="password" autocomplete="current-password" placeholder="Password">
-  <button class="btn" id="go">Sign in</button>
+  <form id="lform" method="post" action="#" autocomplete="on">
+  <input id="em" name="username" type="text" autocomplete="username" placeholder="Your name or email" autocapitalize="none" autocorrect="off" spellcheck="false">
+  <input id="pw" name="password" type="password" autocomplete="current-password" placeholder="Password">
+  <button class="btn" id="go" type="submit">Sign in</button>
+  </form>
+  <div class="note hide" id="onceNote">Sign in once on this phone. After that the shortcut starts and stops your clock with one tap.</div>
   <div class="err" id="lerr"></div>
 </section>
 
 <section id="kidv" class="hide">
+  <div class="flash hide" id="flash"></div>
   <div class="card">
     <div class="ring">
       <svg width="240" height="240"><circle cx="120" cy="120" r="104" stroke="#2c3e66" stroke-width="18" fill="none"/>
@@ -106,13 +111,13 @@ a{color:var(--gold)}
 <script type="module">
 import { CONFIG } from "./config.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getAuth, connectAuthEmulator, onAuthStateChanged, signInWithEmailAndPassword, signOut, setPersistence, browserLocalPersistence } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, connectAuthEmulator, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getDatabase, connectDatabaseEmulator, ref, onValue, push, update, set, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
 const app = initializeApp(CONFIG.firebase);
-const auth = getAuth(app);
+const auth = initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence] });
 const db = getDatabase(app);
-setPersistence(auth, browserLocalPersistence).catch(() => {});
+try { navigator.storage?.persist?.(); } catch (e) {}
 if (CONFIG.emulator) { connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true }); connectDatabaseEmulator(db, "127.0.0.1", 9000); }
 
 const KIDS = CONFIG.kids;             
@@ -366,16 +371,41 @@ $("unlockall").onclick = () => update(ref(db, "locks"), Object.fromEntries(KIDS.
 function render() { if (role === "parent") renderParent(); else if (role) renderKid(); }
 function alertBox(e) { $("kstat").textContent = "Could not save. Check your connection."; console.warn(e); }
 
+// ---------- one-tap shortcut: ?go=toggle | start | stop ----------
+let pending = new URLSearchParams(location.search).get("go");
+if (pending) { history.replaceState(null, "", location.pathname); $("onceNote").classList.remove("hide"); }
+const loaded = { cfg: false, locks: false, days: false };
+function flash(msg) {
+  const f = $("flash"); f.textContent = msg; f.classList.remove("hide");
+  clearTimeout(flash.t); flash.t = setTimeout(() => f.classList.add("hide"), 15000);
+}
+async function runPending() {
+  if (!pending || !role || role === "parent" || !loaded.cfg || !loaded.locks || !loaded.days) return;
+  const a = pending; pending = null;
+  const open = openSession(role), want = a === "toggle" ? (open ? "stop" : "start") : a;
+  const leftNow = () => fmt(Math.max(0, capOf(role) - usedMin(role, dayKey(now()))));
+  try {
+    if (want === "stop") {
+      if (open) { await stopClock(); flash("⏸ Paused. " + leftNow() + " left today"); } else flash("Your clock was already paused. " + leftNow() + " left");
+    } else if (want === "start") {
+      if (open) flash("⏱ Your clock is already running. " + leftNow() + " left");
+      else if (isLocked(role) || capOf(role) - usedMin(role, dayKey(now())) <= 0) flash("🔒 No game time left right now");
+      else { await startClock(); flash("▶ Clock started. " + leftNow() + " left today"); }
+    }
+  } catch (e) { flash("Could not save. Check your connection."); }
+  render();
+}
+
 let subs = [];
 function listen() {
   subs.forEach(u => u()); subs = [];
-  subs.push(onValue(ref(db, "cfg"), s => { cfg = s.val() || {}; render(); }));
-  subs.push(onValue(ref(db, "locks"), s => { locks = s.val() || {}; render(); }));
+  subs.push(onValue(ref(db, "cfg"), s => { cfg = s.val() || {}; loaded.cfg = true; render(); runPending(); }));
+  subs.push(onValue(ref(db, "locks"), s => { locks = s.val() || {}; loaded.locks = true; render(); runPending(); }));
   const from = dayKey(now() - 60 * 86400000);
   subs.push(onValue(ref(db, "days"), s => {
     const all = s.val() || {}; days = {};
     for (const d in all) if (d >= from) days[d] = all[d];
-    render();
+    loaded.days = true; render(); runPending();
   }));
 }
 setInterval(render, 1000);
@@ -391,7 +421,8 @@ onAuthStateChanged(auth, u => {
   if (u && !role) $("lerr").textContent = "This account is not set up for Game Clock.";
   if (role) listen();
 });
-$("go").onclick = async () => {
+$("lform").addEventListener("submit", e => { e.preventDefault(); doLogin(); });
+async function doLogin() {
   $("lerr").textContent = "";
   let e = $("em").value.trim().toLowerCase();
   if (e && !e.includes("@")) e = e.normalize("NFD").replace(/[̀-ͯ]/g, "") + "@" + CONFIG.kidDomain;
@@ -401,8 +432,7 @@ $("go").onclick = async () => {
     $("lerr").textContent = /invalid-(login-)?credential|wrong-password|user-not-found|invalid-email/.test(c)
       ? "That name and password did not match." : "Sign-in failed (" + c + "). Check your connection.";
   }
-};
-$("pw").addEventListener("keydown", e => { if (e.key === "Enter") $("go").click(); });
+}
 $("out").onclick = () => signOut(auth);
 </script>
 </body>
