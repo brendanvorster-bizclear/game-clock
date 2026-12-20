@@ -28,9 +28,10 @@ function run(argv) {
       const cfg = get("cfg") || {};
       if (cfg.auto === false) locked = false;
       else {
-        const cap = (cfg.kids && cfg.kids[kid] && cfg.kids[kid].cap) || cfg.cap || DEFAULT_CAP;
-        const stop = Math.max(cfg.hardStop || 180, cap);
         const day = sh("TZ=Pacific/Auckland /bin/date +%F");
+        const extra = Number(cfg.extra && cfg.extra[day] && cfg.extra[day][kid]) || 0;
+        const cap = ((cfg.kids && cfg.kids[kid] && cfg.kids[kid].cap) || cfg.cap || DEFAULT_CAP) + extra;
+        const stop = Math.max((cfg.hardStop || 180) + extra, cap);
         const sessions = get(`days/${day}/${kid}`) || {};
         const now = Date.now();
         let ms = 0;

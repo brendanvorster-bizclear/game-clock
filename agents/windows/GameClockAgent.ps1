@@ -32,6 +32,8 @@ function Test-Locked {
   if ($cfg -and $cfg.kids -and $cfg.kids.$Kid -and $cfg.kids.$Kid.cap) { $cap = [double]$cfg.kids.$Kid.cap }
   $stop = 180
   if ($cfg -and $cfg.hardStop) { $stop = [double]$cfg.hardStop }
+  $today = Get-NzDay
+  if ($cfg -and $cfg.extra -and $cfg.extra.$today -and $cfg.extra.$today.$Kid) { $x = [double]$cfg.extra.$today.$Kid; $cap += $x; $stop += $x }
   if ($stop -lt $cap) { $stop = $cap }
   $sessions = Get-Json "days/$(Get-NzDay)/$Kid"
   $nowMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()

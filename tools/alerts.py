@@ -55,8 +55,9 @@ def auto_stop(kid, sid):
 for kid, name in KIDS:
     sessions = (today.get(kid) or {}).values()
     used = sum(((s["e"] if isinstance(s.get("e"), (int, float)) else now_ms) - s["s"]) for s in sessions if isinstance(s.get("s"), (int, float))) / 60000
-    cap = ((cfg.get("kids") or {}).get(kid) or {}).get("cap") or cfg.get("cap") or DEFAULT_CAP
-    stop = max(cfg.get("hardStop") or DEFAULT_STOP, cap)
+    extra = float(((cfg.get("extra") or {}).get(day) or {}).get(kid) or 0)
+    cap = (((cfg.get("kids") or {}).get(kid) or {}).get("cap") or cfg.get("cap") or DEFAULT_CAP) + extra
+    stop = max((cfg.get("hardStop") or DEFAULT_STOP) + extra, cap)
     print(kid, fmt(used), "of", fmt(cap), "stop", fmt(stop))
     stopped_now = False
     if used >= stop:
@@ -65,6 +66,7 @@ for kid, name in KIDS:
                 try: auto_stop(kid, sid); stopped_now = True
                 except Exception as ex: print("auto-stop failed", kid, ex)
     for th in (max(0, cap - WARN), cap, stop):
+        th = int(round(th))
         if used < th or (th < cap and used >= cap) or (th == cap and stop > cap and used >= stop):
             continue  # not reached yet, or skip an alert that a later one has overtaken
         seq = f"{kid}-{day}-{th}"

@@ -137,13 +137,16 @@ onValue(ref(db, ".info/serverTimeOffset"), s => offset = s.val() || 0);
 const now = () => Date.now() + offset;
 
 const dayKey = t => new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(t));
-const capOf = k => (cfg.kids?.[k]?.cap) || cfg.cap || CONFIG.defaultCap;
-const bonusOf = k => Math.min(cfg.bonus || CONFIG.defaultBonus, capOf(k));
-const stopOf = k => Math.max(cfg.hardStop || CONFIG.defaultStop, capOf(k));
+// Extra time a parent gives for one day moves both the limit and the stop time for that day.
+const extraOf = (k, d) => Number(cfg.extra?.[d ?? dayKey(now())]?.[k]) || 0;
+const baseCap = k => (cfg.kids?.[k]?.cap) || cfg.cap || CONFIG.defaultCap;
+const capOf = (k, d) => baseCap(k) + extraOf(k, d);
+const bonusOf = (k, d) => Math.min(cfg.bonus || CONFIG.defaultBonus, capOf(k, d));
+const stopOf = (k, d) => Math.max((cfg.hardStop || CONFIG.defaultStop) + extraOf(k, d), capOf(k, d));
 function dayPoints(k, d) {
   if (!days[d]?.[k]) return 0;
-  const u = Math.min(usedMin(k, d), stopOf(k)), c = capOf(k);
-  if (u <= bonusOf(k)) return 2 * (c - u);
+  const u = Math.min(usedMin(k, d), stopOf(k, d)), c = capOf(k, d);
+  if (u <= bonusOf(k, d)) return 2 * (c - u);
   if (u <= c) return c - u;
   return -(u - c);
 }
@@ -176,7 +179,7 @@ function streak(k) {
   for (let i = 0; i < 60; i++) {
     const d = dayKey(t - i * 86400000);
     if (!days[d]?.[k]) { if (i === 0) continue; break; }
-    if (usedMin(k, d) <= capOf(k) + 0.5) n++; else break;
+    if (usedMin(k, d) <= capOf(k, d) + 0.5) n++; else break;
   }
   return n;
 }
@@ -246,8 +249,8 @@ const dLabel = d => new Intl.DateTimeFormat("en-NZ", { timeZone: "UTC", weekday:
 function cellFor(k, d) {
   const m = usedMin(k, d), wrap = document.createElement("div"); wrap.className = "cell";
   const t = document.createElement("span"); t.textContent = m >= 0.5 ? fmt(m) : "·";
-  const b = document.createElement("i"); b.className = "mini" + (m > capOf(k) + 0.5 ? " over" : "");
-  b.style.width = Math.min(60, m / capOf(k) * 60) + "px"; wrap.append(t, b); return wrap;
+  const b = document.createElement("i"); b.className = "mini" + (m > capOf(k, d) + 0.5 ? " over" : "");
+  b.style.width = Math.min(60, m / capOf(k, d) * 60) + "px"; wrap.append(t, b); return wrap;
 }
 function gridTable(dates, label) {
   const tb = document.createElement("table"); tb.className = "hist";
@@ -267,7 +270,7 @@ function gridTable(dates, label) {
   const tot = k => dates.reduce((a, d) => a + usedMin(k, d), 0);
   addRow("Total", k => fmt(tot(k)));
   addRow("Per day", k => fmt(tot(k) / dates.length));
-  addRow("Over limit", k => { const n = dates.filter(d => usedMin(k, d) > capOf(k) + 0.5).length; return n + (n === 1 ? " day" : " days"); });
+  addRow("Over limit", k => { const n = dates.filter(d => usedMin(k, d) > capOf(k, d) + 0.5).length; return n + (n === 1 ? " day" : " days"); });
   return tb;
 }
 function renderHistory(id) {
@@ -341,6 +344,14 @@ $("tap").onclick = () => (openSession(role) ? stopClock() : startClock()).catch(
 // ---------- parent ----------
 const autoStopping = {};
 // A correction is a record with by:"dad"; its length (e minus s) adds to or takes from today's played time.
+function addExtra(k, mins) {
+  const d = dayKey(now()), next = Math.max(0, extraOf(k, d) + mins);
+  cancelAlerts(k);                       // alerts booked for the old times
+  cfg = { ...cfg, extra: { ...(cfg.extra || {}), [d]: { ...(cfg.extra?.[d] || {}), [k]: next } } };
+  set(ref(db, `cfg/extra/${d}/${k}`), next || null);
+  if (openSession(k)) scheduleAlerts(k); // book them again for the new times
+  render();
+}
 function adjustTime(k, mins) {
   const t = now(), d = dayKey(t);
   if (mins < 0 && usedMin(k, d) <= 0) return;
@@ -385,11 +396,13 @@ function renderParent() {
     const dp = Math.round(dayPoints(k.id, d));
     pts.textContent = "Today: " + (dp > 0 ? "+" : "") + dp + " points" + (used <= bonusOf(k.id) ? " (double)" : used <= cap ? "" : " (over limit)");
     const adj = document.createElement("div"); adj.className = "row adj";
-    const al = document.createElement("span"); al.className = "sub"; al.textContent = "Played today:";
+    const al = document.createElement("span"); al.className = "sub";
+    const ex = extraOf(k.id, d); al.textContent = "Extra time today" + (ex ? " (+" + ex + "m)" : "") + ":";
     adj.append(al);
-    for (const [label, mins] of [["−15 min", -15], ["+15 min", 15]]) {
+    for (const [label, mins] of [["−10 min", -10], ["+10 min", 10]]) {
       const b = document.createElement("button"); b.className = "btn ghost"; b.textContent = label;
-      b.onclick = () => adjustTime(k.id, mins);
+      b.disabled = mins < 0 && !ex;
+      b.onclick = () => addExtra(k.id, mins);
       adj.append(b);
     }
     c.append(head, bar, pts, row, adj);
