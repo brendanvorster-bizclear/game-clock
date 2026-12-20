@@ -45,6 +45,7 @@ tr.me td{color:var(--gold);font-weight:700}
 .kid.running{border-left-color:var(--warn)}
 .row{display:flex;gap:10px;align-items:center;justify-content:space-between}
 .row .btn{margin-top:8px;font-size:16px;padding:12px}
+.adj .btn{padding:8px;font-size:15px;width:auto;flex:1}
 .bar{height:10px;background:#2c3e66;border-radius:6px;overflow:hidden;margin:8px 0}
 .bar i{display:block;height:100%;background:var(--go)}
 .cap{display:flex;align-items:center;gap:8px;color:var(--soft);font-size:14px;margin-top:8px}
@@ -100,9 +101,9 @@ a{color:var(--gold)}
   </div>
   <div id="kids"></div>
   <div class="card"><h2>Limits</h2>
-    <label class="cap">Double points until <input type="number" min="0" step="15" id="limBonus"> minutes <span id="limBonusH"></span></label>
-    <label class="cap">Daily limit <input type="number" min="0" step="15" id="limCap"> minutes <span id="limCapH"></span></label>
-    <label class="cap">Clock stops at <input type="number" min="0" step="15" id="limStop"> minutes <span id="limStopH"></span></label>
+    <label class="cap">Double points until <input type="number" inputmode="numeric" min="0" step="15" id="limBonus"> minutes <span id="limBonusH"></span></label>
+    <label class="cap">Daily limit <input type="number" inputmode="numeric" min="0" step="15" id="limCap"> minutes <span id="limCapH"></span></label>
+    <label class="cap">Clock stops at <input type="number" inputmode="numeric" min="0" step="15" id="limStop"> minutes <span id="limStopH"></span></label>
     <div id="limKids"></div>
     <div class="note">A player's own limit replaces the daily limit for him. Leave it empty to use the daily limit.</div>
   </div>
@@ -152,7 +153,7 @@ function sessionsFor(k, d) { return Object.entries(days[d]?.[k] || {}); }
 function usedMin(k, d) {
   let ms = 0;
   for (const [, s] of sessionsFor(k, d)) if (typeof s.s === "number") ms += (typeof s.e === "number" ? s.e : now()) - s.s;
-  return ms / 60000;
+  return Math.max(0, ms / 60000);
 }
 function openSession(k) {
   const d = dayKey(now());
@@ -286,7 +287,8 @@ function renderHistory(id) {
       h.append(n, v);
       const s = document.createElement("div"); s.className = "sess";
       const list = sessionsFor(k.id, today).filter(([, x]) => typeof x.s === "number").sort((a, b) => a[1].s - b[1].s)
-        .map(([, x]) => tFmt(x.s) + " to " + (typeof x.e === "number" ? tFmt(x.e) : "now") + " (" + Math.round(((typeof x.e === "number" ? x.e : t) - x.s) / 60000) + "m)");
+        .map(([, x]) => x.by === "dad" ? "Dad " + (x.e >= x.s ? "added " : "took off ") + Math.round(Math.abs(x.e - x.s) / 60000) + "m"
+          : tFmt(x.s) + " to " + (typeof x.e === "number" ? tFmt(x.e) : "now") + " (" + Math.round(((typeof x.e === "number" ? x.e : t) - x.s) / 60000) + "m)");
       s.textContent = list.length ? list.join(" · ") : "No games today";
       out.push(h, s);
     }
@@ -338,6 +340,13 @@ $("tap").onclick = () => (openSession(role) ? stopClock() : startClock()).catch(
 
 // ---------- parent ----------
 const autoStopping = {};
+// A correction is a record with by:"dad"; its length (e minus s) adds to or takes from today's played time.
+function adjustTime(k, mins) {
+  const t = now(), d = dayKey(t);
+  if (mins < 0 && usedMin(k, d) <= 0) return;
+  const take = mins < 0 ? -Math.min(-mins, usedMin(k, d)) : mins;
+  push(ref(db, `days/${d}/${k}`), { s: Math.round(t), e: Math.round(t + take * 60000), by: "dad" });
+}
 function renderParent() {
   $("auto").checked = cfg.auto !== false;
   const d = dayKey(now()), wrap = $("kids");
@@ -375,7 +384,15 @@ function renderParent() {
     const pts = document.createElement("div"); pts.className = "sub";
     const dp = Math.round(dayPoints(k.id, d));
     pts.textContent = "Today: " + (dp > 0 ? "+" : "") + dp + " points" + (used <= bonusOf(k.id) ? " (double)" : used <= cap ? "" : " (over limit)");
-    c.append(head, bar, pts, row);
+    const adj = document.createElement("div"); adj.className = "row adj";
+    const al = document.createElement("span"); al.className = "sub"; al.textContent = "Played today:";
+    adj.append(al);
+    for (const [label, mins] of [["−15 min", -15], ["+15 min", 15]]) {
+      const b = document.createElement("button"); b.className = "btn ghost"; b.textContent = label;
+      b.onclick = () => adjustTime(k.id, mins);
+      adj.append(b);
+    }
+    c.append(head, bar, pts, row, adj);
     return c;
   }));
   drawBoard($("lb2"), null);
@@ -387,7 +404,7 @@ function fillLimits() {
   for (const [id, v] of Object.entries(vals)) { if (document.activeElement !== $(id)) $(id).value = v; $(id + "H").textContent = "(" + fmt(v) + ")"; }
   if (!$("limKids").childElementCount) for (const k of KIDS) {
     const l = document.createElement("label"); l.className = "cap";
-    const i = document.createElement("input"); i.type = "number"; i.min = "0"; i.step = "15"; i.id = "limK_" + k.id; i.placeholder = "same";
+    const i = document.createElement("input"); i.type = "number"; i.inputMode = "numeric"; i.min = "0"; i.step = "15"; i.id = "limK_" + k.id; i.placeholder = "same";
     i.onchange = () => { const v = Number(i.value); set(ref(db, `cfg/kids/${k.id}/cap`), v > 0 ? v : null); };
     l.append(k.name + "'s own limit", i, "minutes"); $("limKids").append(l);
   }
@@ -455,7 +472,7 @@ function listen() {
     loaded.days = true; render(); runPending();
   }));
 }
-setInterval(render, 1000);
+setInterval(() => { if (document.activeElement && document.activeElement.tagName === "INPUT") return; render(); }, 1000);
 
 onAuthStateChanged(auth, u => {
   me = u;
