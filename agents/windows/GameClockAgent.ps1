@@ -6,7 +6,7 @@ param(
   [Parameter(Mandatory = $true)][string]$Kid,
   [string]$DbUrl = "https://game-clock-e0a8c-default-rtdb.asia-southeast1.firebasedatabase.app",
   [string[]]$SkipUsers = @(),
-  [int]$DefaultCap = 120
+  [int]$DefaultCap = 150
 )
 
 $ErrorActionPreference = "SilentlyContinue"
@@ -28,7 +28,11 @@ function Test-Locked {
   $cfg = Get-Json "cfg"
   if ($cfg -and $cfg.auto -eq $false) { return $false }
   $cap = $DefaultCap
+  if ($cfg -and $cfg.cap) { $cap = [double]$cfg.cap }
   if ($cfg -and $cfg.kids -and $cfg.kids.$Kid -and $cfg.kids.$Kid.cap) { $cap = [double]$cfg.kids.$Kid.cap }
+  $stop = 180
+  if ($cfg -and $cfg.hardStop) { $stop = [double]$cfg.hardStop }
+  if ($stop -lt $cap) { $stop = $cap }
   $sessions = Get-Json "days/$(Get-NzDay)/$Kid"
   $nowMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
   $usedMs = 0
@@ -41,7 +45,7 @@ function Test-Locked {
       }
     }
   }
-  return (($usedMs / 60000) -ge $cap)
+  return (($usedMs / 60000) -ge $stop)
 }
 
 function Get-KidSessions {

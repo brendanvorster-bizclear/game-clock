@@ -81,7 +81,7 @@ a{color:var(--gold)}
     <div class="ring">
       <svg width="240" height="240"><circle cx="120" cy="120" r="104" stroke="#2c3e66" stroke-width="18" fill="none"/>
       <circle id="arc" cx="120" cy="120" r="104" stroke="#2ec4b6" stroke-width="18" fill="none" stroke-linecap="round" stroke-dasharray="653.5" stroke-dashoffset="653.5"/></svg>
-      <div class="mid"><div class="big" id="left">2:00</div><div class="sub">left today</div></div>
+      <div class="mid"><div class="big" id="left">2:30</div><div class="sub" id="leftlbl">left today</div></div>
     </div>
     <div class="status" id="kstat"></div>
     <button class="btn" id="tap">Start</button>
@@ -89,16 +89,23 @@ a{color:var(--gold)}
   </div>
   <div class="card"><h2>Leaderboard this week</h2><table id="lb1"></table>
     <div class="note" id="mytopic"></div>
-    <div class="note">Points are the minutes you leave unplayed each day. Staying under your limit builds your streak 🔥</div></div>
+    <div class="note" id="ptsnote"></div></div>
   <div class="card"><h2>Game time</h2><div class="seg" data-h="h1"></div><div id="h1"></div></div>
 </section>
 
 <section id="parv" class="hide">
   <div class="card">
-    <div class="toggle"><div><b>Auto lock at the limit</b><div class="sub">Computers lock when a boy runs out of time</div></div><input type="checkbox" id="auto"></div>
+    <div class="toggle"><div><b>Auto lock when the clock stops</b><div class="sub">Computers lock when a boy's clock stops for the day</div></div><input type="checkbox" id="auto"></div>
     <div class="row"><button class="btn red" id="lockall">Lock all</button><button class="btn ghost" id="unlockall">Unlock all</button></div>
   </div>
   <div id="kids"></div>
+  <div class="card"><h2>Limits</h2>
+    <label class="cap">Double points until <input type="number" min="0" step="15" id="limBonus"> minutes <span id="limBonusH"></span></label>
+    <label class="cap">Daily limit <input type="number" min="0" step="15" id="limCap"> minutes <span id="limCapH"></span></label>
+    <label class="cap">Clock stops at <input type="number" min="0" step="15" id="limStop"> minutes <span id="limStopH"></span></label>
+    <div id="limKids"></div>
+    <div class="note">A player's own limit replaces the daily limit for him. Leave it empty to use the daily limit.</div>
+  </div>
   <div class="card"><h2>Game time</h2><div class="seg" data-h="h2"></div><div id="h2"></div></div>
   <div class="card"><h2>Leaderboard this week</h2><table id="lb2"></table></div>
   <div class="card"><h2>Alerts</h2>
@@ -129,7 +136,16 @@ onValue(ref(db, ".info/serverTimeOffset"), s => offset = s.val() || 0);
 const now = () => Date.now() + offset;
 
 const dayKey = t => new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(t));
-const capOf = k => (cfg.kids?.[k]?.cap) || CONFIG.defaultCap;
+const capOf = k => (cfg.kids?.[k]?.cap) || cfg.cap || CONFIG.defaultCap;
+const bonusOf = k => Math.min(cfg.bonus || CONFIG.defaultBonus, capOf(k));
+const stopOf = k => Math.max(cfg.hardStop || CONFIG.defaultStop, capOf(k));
+function dayPoints(k, d) {
+  if (!days[d]?.[k]) return 0;
+  const u = Math.min(usedMin(k, d), stopOf(k)), c = capOf(k);
+  if (u <= bonusOf(k)) return 2 * (c - u);
+  if (u <= c) return c - u;
+  return -(u - c);
+}
 const fmt = m => { m = Math.max(0, Math.round(m)); return Math.floor(m / 60) + ":" + String(m % 60).padStart(2, "0"); };
 
 function sessionsFor(k, d) { return Object.entries(days[d]?.[k] || {}); }
@@ -145,7 +161,7 @@ function openSession(k) {
 }
 function isLocked(k) {
   if (locks[k]?.on) return true;
-  return cfg.auto !== false && usedMin(k, dayKey(now())) >= capOf(k);
+  return cfg.auto !== false && usedMin(k, dayKey(now())) >= stopOf(k);
 }
 function weekDays() {
   const out = [], t = now();
@@ -166,7 +182,7 @@ function streak(k) {
 function board() {
   const wk = weekDays();
   return KIDS.map(k => {
-    const pts = wk.reduce((a, d) => a + (days[d]?.[k.id] ? Math.max(0, capOf(k.id) - usedMin(k.id, d)) : 0), 0);
+    const pts = wk.reduce((a, d) => a + dayPoints(k.id, d), 0);
     return { ...k, pts: Math.round(pts), today: usedMin(k.id, dayKey(now())), streak: streak(k.id) };
   }).sort((a, b) => b.pts - a.pts);
 }
@@ -184,11 +200,12 @@ function drawBoard(el, mine) {
 // ---------- alerts (ntfy.sh, scheduled on the server) ----------
 const NTFY = "https://ntfy.sh/" + CONFIG.alertTopic;
 const nameOf = k => (KIDS.find(x => x.id === k) || {}).name || k;
-function thresholds(k) { const c = capOf(k); return [Math.max(0, c - CONFIG.warnBefore), c]; }
+function thresholds(k) { const c = capOf(k); return [Math.max(0, c - CONFIG.warnBefore), c, stopOf(k)]; }
 function seqId(k, d, th) { return `${k}-${d}-${th}`; }
 function alertText(k, th, forKid) {
   const c = capOf(k);
-  if (forKid) return th >= c ? [`You reached ${fmt(c)} for today. Time to stop.`, "Game time is up"] : [`You have ${CONFIG.warnBefore} minutes left today.`, "15 minutes left"];
+  if (th >= stopOf(k) && th > c) return forKid ? [`Your clock stopped at ${fmt(th)}.`, "Clock stopped"] : [`${nameOf(k)}'s clock stopped at ${fmt(th)}`, "Clock stopped"];
+  if (forKid) return th >= c ? [`You reached ${fmt(c)} for today. From now you lose a point a minute.`, "Game time is up"] : [`You have ${CONFIG.warnBefore} minutes left today.`, "15 minutes left"];
   return th >= c ? [`${nameOf(k)} reached ${fmt(c)} today`, "Daily limit reached"] : [`${nameOf(k)} has ${CONFIG.warnBefore} minutes left (${fmt(th)} played)`, "Heads up"];
 }
 function topicsFor(k) {
@@ -287,19 +304,21 @@ function renderHistory(id) {
 // ---------- kid ----------
 let stopping = false;
 function renderKid() {
-  const k = role, d = dayKey(now()), cap = capOf(k), used = usedMin(k, d);
+  const k = role, d = dayKey(now()), cap = capOf(k), used = usedMin(k, d), stop = stopOf(k);
   const left = Math.max(0, cap - used), open = openSession(k), locked = isLocked(k);
-  $("left").textContent = fmt(left);
+  $("left").textContent = used > cap ? "+" + fmt(used - cap) : fmt(left);
+  $("leftlbl").textContent = used > cap ? "over your limit" : used < bonusOf(k) ? "left · double points until " + fmt(bonusOf(k)) : "left today";
   const frac = Math.min(1, used / cap);
   $("arc").setAttribute("stroke-dashoffset", String(653.5 * frac));
   $("arc").setAttribute("stroke", frac > .85 ? "#e85d5d" : frac > .6 ? "#ffb703" : "#2ec4b6");
   $("kstat").textContent = open ? "Clock running ⏱" : used > 0 ? fmt(used) + " played today" : "Fresh day";
   $("tap").textContent = open ? "Pause" : "Start";
   $("tap").className = open ? "btn stop" : "btn";
-  $("tap").disabled = !open && (locked || left <= 0);
+  $("tap").disabled = !open && (locked || used >= stop);
   $("klock").classList.toggle("hide", !locked);
-  $("klock").textContent = locks[k]?.on ? "🔒 Dad has locked games for now" : "🔒 Time is up for today";
-  if (open && (left <= 0 || locks[k]?.on) && !stopping) stopClock();
+  $("klock").textContent = locks[k]?.on ? "🔒 Dad has locked games for now" : "🔒 Your clock stopped at " + fmt(stop) + " for today";
+  if (open && (used >= stop || locks[k]?.on) && !stopping) stopClock();
+  $("ptsnote").textContent = `Points each day: double the minutes you leave unplayed if you stop by ${fmt(bonusOf(k))}, single if you stop by ${fmt(cap)}, and minus one for every minute after ${fmt(cap)}. The clock stops at ${fmt(stop)}. Staying under ${fmt(cap)} builds your streak 🔥`;
   drawBoard($("lb1"), k);
   renderHistory("h1");
   if (CONFIG.kidTopics?.[k] && !$("mytopic").childElementCount) { const c = document.createElement("code"); c.textContent = CONFIG.kidTopics[k]; $("mytopic").replaceChildren("Your alerts in the ntfy app: ", c); }
@@ -318,6 +337,7 @@ async function stopClock() {
 $("tap").onclick = () => (openSession(role) ? stopClock() : startClock()).catch(e => alertBox(e));
 
 // ---------- parent ----------
+const autoStopping = {};
 function renderParent() {
   $("auto").checked = cfg.auto !== false;
   const d = dayKey(now()), wrap = $("kids");
@@ -332,7 +352,7 @@ function renderParent() {
     head.append(nm, st);
     const bar = document.createElement("div"); bar.className = "bar";
     const fill = document.createElement("i"); fill.style.width = Math.min(100, used / cap * 100) + "%";
-    if (used >= cap) fill.style.background = "#e85d5d"; bar.append(fill);
+    if (used >= cap) fill.style.background = "#e85d5d"; else if (used > bonusOf(k.id)) fill.style.background = "#ffb703"; bar.append(fill);
     const row = document.createElement("div"); row.className = "row";
     const lb = document.createElement("button");
     lb.className = "btn " + (locks[k.id]?.on ? "ghost" : "red");
@@ -348,17 +368,33 @@ function renderParent() {
       sb.onclick = () => { cancelAlerts(k.id); update(ref(db, `days/${open.d}/${k.id}/${open.id}`), { e: serverTimestamp() }); };
       row.append(sb);
     }
-    const capRow = document.createElement("label"); capRow.className = "cap";
-    const ci = document.createElement("input"); ci.type = "number"; ci.min = "0"; ci.step = "15"; ci.value = cap;
-    ci.onchange = () => set(ref(db, `cfg/kids/${k.id}/cap`), Math.max(0, Number(ci.value) || 0));
-    capRow.append("Daily limit", ci, "minutes");
-    c.append(head, bar, row, capRow);
+    if (open && used >= stopOf(k.id) && !autoStopping[k.id]) {
+      autoStopping[k.id] = true;
+      update(ref(db, `days/${open.d}/${k.id}/${open.id}`), { e: serverTimestamp() }).finally(() => autoStopping[k.id] = false);
+    }
+    const pts = document.createElement("div"); pts.className = "sub";
+    const dp = Math.round(dayPoints(k.id, d));
+    pts.textContent = "Today: " + (dp > 0 ? "+" : "") + dp + " points" + (used <= bonusOf(k.id) ? " (double)" : used <= cap ? "" : " (over limit)");
+    c.append(head, bar, pts, row);
     return c;
   }));
   drawBoard($("lb2"), null);
   renderHistory("h2");
 }
 $("auto").onchange = e => set(ref(db, "cfg/auto"), e.target.checked);
+function fillLimits() {
+  const vals = { limBonus: cfg.bonus || CONFIG.defaultBonus, limCap: cfg.cap || CONFIG.defaultCap, limStop: cfg.hardStop || CONFIG.defaultStop };
+  for (const [id, v] of Object.entries(vals)) { if (document.activeElement !== $(id)) $(id).value = v; $(id + "H").textContent = "(" + fmt(v) + ")"; }
+  if (!$("limKids").childElementCount) for (const k of KIDS) {
+    const l = document.createElement("label"); l.className = "cap";
+    const i = document.createElement("input"); i.type = "number"; i.min = "0"; i.step = "15"; i.id = "limK_" + k.id; i.placeholder = "same";
+    i.onchange = () => { const v = Number(i.value); set(ref(db, `cfg/kids/${k.id}/cap`), v > 0 ? v : null); };
+    l.append(k.name + "'s own limit", i, "minutes"); $("limKids").append(l);
+  }
+  for (const k of KIDS) { const i = $("limK_" + k.id); if (document.activeElement !== i) i.value = cfg.kids?.[k.id]?.cap || ""; }
+}
+for (const [id, key] of [["limBonus", "bonus"], ["limCap", "cap"], ["limStop", "hardStop"]])
+  $(id).onchange = () => { const v = Number($(id).value); if (v > 0) set(ref(db, "cfg/" + key), v); };
 $("lockall").onclick = () => {
   update(ref(db, "locks"), Object.fromEntries(KIDS.map(k => [k.id, { on: true, at: serverTimestamp() }])));
   for (const k of KIDS) { const o = openSession(k.id); if (o) { cancelAlerts(k.id); update(ref(db, `days/${o.d}/${k.id}/${o.id}`), { e: serverTimestamp() }); } }
@@ -400,7 +436,7 @@ async function runPending() {
       if (open) { await stopClock(); flash("⏸ Paused. " + leftNow() + " left today"); } else flash("Your clock was already paused. " + leftNow() + " left");
     } else if (want === "start") {
       if (open) flash("⏱ Your clock is already running. " + leftNow() + " left");
-      else if (isLocked(role) || capOf(role) - usedMin(role, dayKey(now())) <= 0) flash("🔒 No game time left right now");
+      else if (isLocked(role) || usedMin(role, dayKey(now())) >= stopOf(role)) flash("🔒 No game time left right now");
       else { await startClock(); flash("▶ Clock started. " + leftNow() + " left today"); }
     }
   } catch (e) { flash("Could not save. Check your connection."); }
@@ -410,7 +446,7 @@ async function runPending() {
 let subs = [];
 function listen() {
   subs.forEach(u => u()); subs = [];
-  subs.push(onValue(ref(db, "cfg"), s => { cfg = s.val() || {}; loaded.cfg = true; render(); runPending(); }));
+  subs.push(onValue(ref(db, "cfg"), s => { cfg = s.val() || {}; loaded.cfg = true; if (role === "parent") fillLimits(); render(); runPending(); }));
   subs.push(onValue(ref(db, "locks"), s => { locks = s.val() || {}; loaded.locks = true; render(); runPending(); }));
   const from = dayKey(now() - 60 * 86400000);
   subs.push(onValue(ref(db, "days"), s => {

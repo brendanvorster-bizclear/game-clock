@@ -13,7 +13,9 @@ export const CONFIG = {
     { id: "bear", name: "Bear 🐻" },
     { id: "lion", name: "Lion 🦁" }
   ],
-  defaultCap: 120,
+  defaultCap: 150,
+  defaultBonus: 120,
+  defaultStop: 180,
   alertTopic: "gc-jJUeTtLm5cRpBU3Kfe7I",
   kidTopics: { eagle: "gc-vxbmeDInWnQe9uQS", bear: "gc-JyWLTQlmyBDN3RCN", lion: "gc-y4HPjHIyBnAsd4xV" },
   warnBefore: 15
