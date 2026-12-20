@@ -382,7 +382,18 @@ function flash(msg) {
 async function runPending() {
   if (!pending || !role || role === "parent" || !loaded.cfg || !loaded.locks || !loaded.days) return;
   const a = pending; pending = null;
-  const open = openSession(role), want = a === "toggle" ? (open ? "stop" : "start") : a;
+  const open = openSession(role);
+  let want = a === "toggle" ? (open ? "stop" : "start") : a;
+  // A double tap or a second copy of the page can send the same toggle twice within seconds.
+  // Ignore a toggle that would undo a change made less than 15 seconds ago.
+  if (a === "toggle") {
+    const t = now(), list = sessionsFor(role, dayKey(t)).map(([, x]) => x);
+    const openRec = open ? days[open.d][role][open.id] : null;
+    const lastEnd = Math.max(0, ...list.filter(x => typeof x.e === "number").map(x => x.e));
+    if (openRec && typeof openRec.s === "number" && t - openRec.s < 15000) want = "keep";
+    if (!open && lastEnd && t - lastEnd < 15000) want = "keep";
+  }
+  if (want === "keep") { flash(open ? "⏱ Clock started. " + fmt(Math.max(0, capOf(role) - usedMin(role, dayKey(now())))) + " left today" : "⏸ Paused. " + fmt(Math.max(0, capOf(role) - usedMin(role, dayKey(now())))) + " left today"); render(); return; }
   const leftNow = () => fmt(Math.max(0, capOf(role) - usedMin(role, dayKey(now()))));
   try {
     if (want === "stop") {
