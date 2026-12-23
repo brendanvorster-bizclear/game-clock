@@ -217,8 +217,9 @@ function topicsFor(k) {
   if (CONFIG.kidTopics?.[k]) out.push([CONFIG.kidTopics[k], true]);
   return out.filter(([t]) => t);
 }
+// Alerts are now sent by the cloud checker every minute, so the phones no longer book them.
 async function scheduleAlerts(k) {
-  if (!CONFIG.alertTopic) return;
+  if (!CONFIG.phoneAlerts || !CONFIG.alertTopic) return;
   const d = dayKey(now()), used = usedMin(k, d);
   for (const th of thresholds(k)) {
     if (used >= th) continue;
@@ -235,7 +236,7 @@ async function scheduleAlerts(k) {
   }
 }
 async function cancelAlerts(k) {
-  if (!CONFIG.alertTopic) return;
+  if (!CONFIG.phoneAlerts || !CONFIG.alertTopic) return;
   const d = dayKey(now()), used = usedMin(k, d);
   const del = (url, tries) => fetch(url).then(r => { if (!r.ok && tries > 1) setTimeout(() => del(url, tries - 1), 6000); })
     .catch(() => { if (tries > 1) setTimeout(() => del(url, tries - 1), 6000); });
