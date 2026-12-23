@@ -1,6 +1,7 @@
 // Game Clock checker for Cloudflare Workers. A cron trigger runs it every minute.
 // It signs in to Firebase as the robot account, then for each player:
 //   - stops a running clock once the day's time reaches the stop time (3:00 by default)
+//   - tells the parents when a clock starts
 //   - sends the 15-minutes-left, limit-reached and clock-stopped alerts through ntfy.sh, once each
 // GET /status/<player> answers {"locked": true|false} for the computer lock agents.
 // Secret needed in the Worker settings: ROBOT_PASSWORD (the robot@kids.youare.nz password).
@@ -77,6 +78,13 @@ async function check(env) {
         await db(env, `days/${day}/${k}/${id}`, "PATCH", { e: { ".sv": "timestamp" }, by: "auto" });
         stoppedNow = true;
       }
+    }
+    // Tell the parents once when a clock starts.
+    for (const id of s.open) {
+      const key = `start-${k}-${id}`;
+      if (sent[key] || stoppedNow) continue;
+      await ntfy(PARENT_TOPIC, key, "Clock started", `${name} started his clock (${fmt(s.used)} played today)`, "3", "joystick");
+      await db(env, `sent/${day}/${key}`, "PUT", true);
     }
     const warn = Math.max(0, s.cap - DEFAULTS.warn);
     const steps = [];
